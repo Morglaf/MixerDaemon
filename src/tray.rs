@@ -1,7 +1,7 @@
-use crate::config::{Config, INCREMENT_OPTIONS, MENU_BUS_COUNT};
+use crate::config::{BackendPreference, Config, INCREMENT_OPTIONS};
+use crate::mixer::MixerHub;
 use crate::tray_mini_keyboard::{self, MiniKeyboardTrayCommand};
 use crate::tray_scenes::{self, SceneTrayCommand};
-use crate::vm::VmController;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -27,6 +27,9 @@ pub mod ids {
     pub fn increment(value: f32) -> MenuId {
         MenuId::new(&format!("increment_{value}"))
     }
+    pub fn backend(pref: &str) -> MenuId {
+        MenuId::new(&format!("backend_{pref}"))
+    }
 }
 
 pub enum TrayCommand {
@@ -35,6 +38,7 @@ pub enum TrayCommand {
     SetActiveBus(usize),
     ToggleSwitchBus(usize),
     SetIncrement(f32),
+    SetBackend(BackendPreference),
     MiniKeyboard(MiniKeyboardTrayCommand),
     Scene(SceneTrayCommand),
 }
@@ -45,12 +49,12 @@ pub struct TrayHandle {
 
 pub fn build_tray(
     config: &Config,
-    vm: &Arc<VmController>,
+    mixer: &Arc<MixerHub>,
     proxy: EventLoopProxy<crate::UserEvent>,
 ) -> Result<TrayHandle, Box<dyn std::error::Error>> {
-    let menu = build_menu(config);
+    let menu = build_menu(config, mixer);
     let icon = create_icon()?;
-    let tooltip = vm.tooltip(config);
+    let tooltip = mixer.tooltip(config);
 
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
@@ -71,34 +75,43 @@ pub fn build_tray(
     Ok(TrayHandle { tray })
 }
 
-pub fn update_tooltip(tray: &TrayIcon, vm: &Arc<VmController>, config: &Config) {
-    let _ = tray.set_tooltip(Some(vm.tooltip(config)));
+pub fn update_tooltip(tray: &TrayIcon, mixer: &Arc<MixerHub>, config: &Config) {
+    let _ = tray.set_tooltip(Some(mixer.tooltip(config)));
 }
 
-/// Reconstruit le menu. Ne doit PAS faire d'I/O bloquante (HID, Voicemeeter).
-pub fn refresh_menu(tray: &TrayIcon, config: &Config) {
-    let menu = build_menu(config);
+/// Reconstruit le menu. Ne doit PAS faire d'I/O bloquante (HID, mixer).
+pub fn refresh_menu(tray: &TrayIcon, config: &Config, mixer: &Arc<MixerHub>) {
+    let menu = build_menu(config, mixer);
     let _ = tray.set_menu(Some(Box::new(menu)));
 }
 
-pub fn refresh_tooltip_only(tray: &TrayIcon, vm: &Arc<VmController>, config: &Config) {
-    update_tooltip(tray, vm, config);
+pub fn refresh_tooltip_only(tray: &TrayIcon, mixer: &Arc<MixerHub>, config: &Config) {
+    update_tooltip(tray, mixer, config);
 }
 
-pub fn command_from_menu_id(id: &MenuId, config: &Config) -> Option<TrayCommand> {
+pub fn command_from_menu_id(id: &MenuId, config: &Config, mixer: &Arc<MixerHub>) -> Option<TrayCommand> {
     if ids::quit() == id {
         return Some(TrayCommand::Quit);
     }
     if ids::reconnect() == id {
         return Some(TrayCommand::Reconnect);
     }
+    if ids::backend("auto") == id {
+        return Some(TrayCommand::SetBackend(BackendPreference::Auto));
+    }
+    if ids::backend("voicemeeter") == id {
+        return Some(TrayCommand::SetBackend(BackendPreference::Voicemeeter));
+    }
+    if ids::backend("mixercraft") == id {
+        return Some(TrayCommand::SetBackend(BackendPreference::MixerCraft));
+    }
 
-    for bus in 0..MENU_BUS_COUNT {
-        if ids::active_bus(bus) == id {
-            return Some(TrayCommand::SetActiveBus(bus));
+    for bus in mixer.buses_cached() {
+        if ids::active_bus(bus.index) == id {
+            return Some(TrayCommand::SetActiveBus(bus.index));
         }
-        if ids::switch_bus(bus) == id {
-            return Some(TrayCommand::ToggleSwitchBus(bus));
+        if ids::switch_bus(bus.index) == id {
+            return Some(TrayCommand::ToggleSwitchBus(bus.index));
         }
     }
 
@@ -120,32 +133,61 @@ pub fn command_from_menu_id(id: &MenuId, config: &Config) -> Option<TrayCommand>
     None
 }
 
-fn build_menu(config: &Config) -> Menu {
+fn build_menu(config: &Config, mixer: &Arc<MixerHub>) -> Menu {
     let menu = Menu::new();
+    let buses = mixer.buses_cached();
 
     let status = MenuItem::with_id(
         MenuId::new("status"),
-        format!("Volume sur : {}", Config::bus_label(config.active_bus)),
+        crate::i18n::tf(
+            "tray.volume_on",
+            &[("bus", &mixer.bus_label(config.active_bus))],
+        ),
         false,
         None,
     );
     let _ = menu.append(&status);
     let _ = menu.append(&PredefinedMenuItem::separator());
 
+    let backend_header =
+        MenuItem::with_id(MenuId::new("backend_header"), crate::i18n::t("tray.backend"), false, None);
+    let _ = menu.append(&backend_header);
+    for pref in [
+        BackendPreference::Auto,
+        BackendPreference::Voicemeeter,
+        BackendPreference::MixerCraft,
+    ] {
+        let key = match pref {
+            BackendPreference::Auto => "auto",
+            BackendPreference::Voicemeeter => "voicemeeter",
+            BackendPreference::MixerCraft => "mixercraft",
+        };
+        let item = CheckMenuItem::with_id(
+            ids::backend(key),
+            pref.label(),
+            true,
+            config.backend == pref,
+            None,
+        );
+        let _ = menu.append(&item);
+    }
+
+    let _ = menu.append(&PredefinedMenuItem::separator());
+
     let switch_header = MenuItem::with_id(
         MenuId::new("switch_header"),
-        "Canaux switchables",
+        crate::i18n::t("tray.switch_buses"),
         false,
         None,
     );
     let _ = menu.append(&switch_header);
 
-    for bus in 0..MENU_BUS_COUNT {
+    for bus in &buses {
         let item = CheckMenuItem::with_id(
-            ids::switch_bus(bus),
-            format!("Inclure {}", Config::bus_label(bus)),
+            ids::switch_bus(bus.index),
+            crate::i18n::tf("tray.include", &[("bus", &bus.label())]),
             true,
-            config.is_switch_bus(bus),
+            config.is_switch_bus(bus.index),
             None,
         );
         let _ = menu.append(&item);
@@ -155,7 +197,7 @@ fn build_menu(config: &Config) -> Menu {
 
     let active_header = MenuItem::with_id(
         MenuId::new("active_header"),
-        "Bus actif (volume)",
+        crate::i18n::t("tray.active_bus"),
         false,
         None,
     );
@@ -164,7 +206,7 @@ fn build_menu(config: &Config) -> Menu {
     for &bus in &config.switch_buses {
         let item = CheckMenuItem::with_id(
             ids::active_bus(bus),
-            Config::bus_label(bus),
+            mixer.bus_label(bus),
             true,
             config.active_bus == bus,
             None,
@@ -177,7 +219,7 @@ fn build_menu(config: &Config) -> Menu {
     for &inc in INCREMENT_OPTIONS.iter() {
         let item = CheckMenuItem::with_id(
             ids::increment(inc),
-            format!("Incrément {inc} dB"),
+            crate::i18n::tf("tray.increment", &[("inc", &format!("{inc}"))]),
             true,
             (config.volume_increment - inc).abs() < f32::EPSILON,
             None,
@@ -191,8 +233,8 @@ fn build_menu(config: &Config) -> Menu {
     let _ = tray_mini_keyboard::append_mini_keyboard_menu(&menu, config);
 
     let _ = menu.append(&PredefinedMenuItem::separator());
-    let reconnect = MenuItem::with_id(ids::reconnect(), "Reconnecter Voicemeeter", true, None);
-    let quit = MenuItem::with_id(ids::quit(), "Quitter", true, None);
+    let reconnect = MenuItem::with_id(ids::reconnect(), crate::i18n::t("tray.reconnect"), true, None);
+    let quit = MenuItem::with_id(ids::quit(), crate::i18n::t("tray.quit"), true, None);
     let _ = menu.append(&reconnect);
     let _ = menu.append(&quit);
 

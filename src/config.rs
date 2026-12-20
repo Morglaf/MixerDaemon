@@ -9,8 +9,30 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 
-/// Nombre de bus affichés dans le menu tray (Banana = 5, Potato = 8).
+/// Nombre de bus affichés dans le menu tray Voicemeeter (Banana = 5, Potato = 8).
 pub const MENU_BUS_COUNT: usize = 5;
+/// Plafond de stockage config (MixerCraft peut exposer davantage de bus).
+pub const MAX_BUS_COUNT: usize = 16;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BackendPreference {
+    #[default]
+    Auto,
+    Voicemeeter,
+    #[serde(rename = "mixercraft")]
+    MixerCraft,
+}
+
+impl BackendPreference {
+    pub fn label(self) -> String {
+        match self {
+            Self::Auto => crate::i18n::t("backend.auto"),
+            Self::Voicemeeter => crate::i18n::t("backend.voicemeeter"),
+            Self::MixerCraft => crate::i18n::t("backend.mixercraft"),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HotkeyConfig {
@@ -29,6 +51,45 @@ impl Default for HotkeyConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LanguagePreference {
+    #[default]
+    Auto,
+    Fr,
+    En,
+    Es,
+    De,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum VolumeCurve {
+    #[default]
+    Linear,
+    Amplitude,
+}
+
+pub const DEFAULT_VOLUME_MIN_DB: f32 = -60.0;
+pub const DEFAULT_VOLUME_MAX_DB: f32 = 12.0;
+
+#[derive(Debug, Clone, Copy)]
+pub struct VolumeMap {
+    pub min_db: f32,
+    pub max_db: f32,
+    pub curve: VolumeCurve,
+}
+
+impl Default for VolumeMap {
+    fn default() -> Self {
+        Self {
+            min_db: DEFAULT_VOLUME_MIN_DB,
+            max_db: DEFAULT_VOLUME_MAX_DB,
+            curve: VolumeCurve::Linear,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     /// Bus participant au switch (ex. [0, 2] = A1 et A3).
@@ -37,6 +98,16 @@ pub struct Config {
     pub active_bus: usize,
     pub volume_increment: f32,
     pub hotkeys: HotkeyConfig,
+    #[serde(default)]
+    pub backend: BackendPreference,
+    #[serde(default)]
+    pub language: LanguagePreference,
+    #[serde(default = "default_volume_min_db")]
+    pub volume_min_db: f32,
+    #[serde(default = "default_volume_max_db")]
+    pub volume_max_db: f32,
+    #[serde(default)]
+    pub volume_curve: VolumeCurve,
     #[serde(default)]
     pub scenes: ScenesConfig,
     #[serde(default)]
@@ -108,6 +179,14 @@ fn default_switch_buses() -> Vec<usize> {
     vec![0, 2]
 }
 
+fn default_volume_min_db() -> f32 {
+    DEFAULT_VOLUME_MIN_DB
+}
+
+fn default_volume_max_db() -> f32 {
+    DEFAULT_VOLUME_MAX_DB
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -115,6 +194,11 @@ impl Default for Config {
             active_bus: 0,
             volume_increment: 2.0,
             hotkeys: HotkeyConfig::default(),
+            backend: BackendPreference::Auto,
+            language: LanguagePreference::Auto,
+            volume_min_db: DEFAULT_VOLUME_MIN_DB,
+            volume_max_db: DEFAULT_VOLUME_MAX_DB,
+            volume_curve: VolumeCurve::Linear,
             scenes: ScenesConfig::default(),
             mini_keyboard: MiniKeyboardConfig::default(),
             bus_a: None,
@@ -125,8 +209,13 @@ impl Default for Config {
 
 impl Config {
     pub fn config_dir() -> Option<PathBuf> {
-        ProjectDirs::from("com", "voicemeeter-controller", "voicemeeter-controller")
+        ProjectDirs::from("com", "mixerdaemon", "mixerdaemon")
             .map(|dirs| dirs.config_dir().to_path_buf())
+    }
+
+    fn legacy_config_path() -> Option<PathBuf> {
+        ProjectDirs::from("com", "voicemeeter-controller", "voicemeeter-controller")
+            .map(|dirs| dirs.config_dir().join("config.json"))
     }
 
     pub fn config_path() -> Option<PathBuf> {
@@ -135,6 +224,16 @@ impl Config {
 
     pub fn load() -> io::Result<Self> {
         if let Some(path) = Self::config_path() {
+            if !path.exists() {
+                if let Some(legacy) = Self::legacy_config_path() {
+                    if legacy.exists() {
+                        if let Some(parent) = path.parent() {
+                            fs::create_dir_all(parent)?;
+                        }
+                        fs::copy(&legacy, &path)?;
+                    }
+                }
+            }
             if path.exists() {
                 let data = fs::read_to_string(&path)?;
                 let mut config: Config = serde_json::from_str(&data)
@@ -221,14 +320,27 @@ impl Config {
         self.scenes.ensure_valid();
     }
 
-    fn clamp_values(&mut self) {
+    pub(crate) fn clamp_values(&mut self) {
         if self.volume_increment <= 0.0 {
             self.volume_increment = 2.0;
         }
 
+        if !self.volume_min_db.is_finite() {
+            self.volume_min_db = DEFAULT_VOLUME_MIN_DB;
+        }
+        if !self.volume_max_db.is_finite() {
+            self.volume_max_db = DEFAULT_VOLUME_MAX_DB;
+        }
+        self.volume_min_db = self.volume_min_db.clamp(-96.0, 12.0);
+        self.volume_max_db = self.volume_max_db.clamp(-96.0, 12.0);
+        if self.volume_max_db <= self.volume_min_db {
+            self.volume_min_db = DEFAULT_VOLUME_MIN_DB;
+            self.volume_max_db = DEFAULT_VOLUME_MAX_DB;
+        }
+
         self.switch_buses.sort_unstable();
         self.switch_buses.dedup();
-        self.switch_buses.retain(|&b| b < MENU_BUS_COUNT);
+        self.switch_buses.retain(|&b| b < MAX_BUS_COUNT);
 
         if self.switch_buses.len() < 2 {
             self.switch_buses = default_switch_buses();
@@ -257,7 +369,7 @@ impl Config {
 
     /// Ajoute ou retire un bus de la liste switchable (minimum 2 bus requis).
     pub fn toggle_switch_bus(&mut self, bus: usize) -> bool {
-        if bus >= MENU_BUS_COUNT {
+        if bus >= MAX_BUS_COUNT {
             return false;
         }
 
@@ -274,6 +386,14 @@ impl Config {
             self.switch_buses.sort_unstable();
         }
         true
+    }
+
+    pub fn volume_map(&self) -> VolumeMap {
+        VolumeMap {
+            min_db: self.volume_min_db,
+            max_db: self.volume_max_db,
+            curve: self.volume_curve,
+        }
     }
 
     pub fn next_switch_bus(&self) -> usize {

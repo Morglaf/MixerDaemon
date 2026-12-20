@@ -43,12 +43,12 @@ pub fn parse_command(id: &MenuId) -> Option<SceneTrayCommand> {
 }
 
 pub fn append_scenes_menu(menu: &Menu, config: &Config) {
-    let submenu = Submenu::with_id(MenuId::new("scenes_root"), "Scènes", true);
+    let submenu = Submenu::with_id(MenuId::new("scenes_root"), crate::i18n::t("tray.scenes"), true);
 
     let active_name = config.scenes.active_scene_name();
     let status = MenuItem::with_id(
         MenuId::new("scene_status"),
-        format!("Active : {active_name}"),
+        crate::i18n::tf("tray.scene_active", &[("name", active_name)]),
         false,
         None,
     );
@@ -67,14 +67,14 @@ pub fn append_scenes_menu(menu: &Menu, config: &Config) {
 
     let auto = CheckMenuItem::with_id(
         ids::toggle_auto_switch(),
-        "Bascule auto par application",
+        crate::i18n::t("tray.auto_switch"),
         true,
         config.scenes.auto_switch,
         None,
     );
     let _ = submenu.append(&auto);
 
-    let config_item = MenuItem::with_id(ids::open_config(), "Configurer…", true, None);
+    let config_item = MenuItem::with_id(ids::open_config(), crate::i18n::t("tray.configure"), true, None);
     let _ = submenu.append(&config_item);
 
     let _ = menu.append(&submenu);

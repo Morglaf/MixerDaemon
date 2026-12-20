@@ -1,5 +1,4 @@
 use super::hid::{self, parse_report, DeviceReader, HidError};
-use super::hook;
 use super::mapping::{MappedAction, PhysicalKey};
 use super::notify;
 use crate::actions_exec::{self, ActionResult};
@@ -146,11 +145,8 @@ fn reader_loop(
         while !stop.load(Ordering::SeqCst) {
             match rx.recv_timeout(Duration::from_millis(200)) {
                 Ok(event) => {
-                    hook::suppress_os_media(true);
                     if let Some(key) = event.key {
-                        if matches!(key, PhysicalKey::Prev | PhysicalKey::Next | PhysicalKey::Play) {
-                            hook::suppress_os_media(true);
-                        }
+                        super::raw_filter::note_mini_keyboard_media();
                         if debounce.should_fire(key) {
                             handle_key(key, &scenes, &proxy);
                         }
@@ -177,11 +173,16 @@ fn interface_loop(reader: DeviceReader, stop: Arc<AtomicBool>, tx: mpsc::Sender<
     while !stop.load(Ordering::SeqCst) {
         match reader.read_report(&mut buf) {
             Ok(Some(n)) => {
+                // Comme avant : armer la suppression OS dès le report HID volume,
+                // avant que Windows synthétise le VK (évite le flash OSD).
                 if report_may_trigger_os_media(&buf[..n]) {
-                    hook::suppress_os_media(true);
+                    super::raw_filter::note_mini_keyboard_media();
                 }
                 eprintln!("HID [{}] report: {:02X?}", label, &buf[..n.min(8)]);
                 let key = parse_report(&buf[..n], &reader.info);
+                if key.is_some() {
+                    super::raw_filter::note_mini_keyboard_media();
+                }
                 let _ = tx.send(InterfaceEvent { key });
             }
             Ok(None) => thread::sleep(Duration::from_millis(2)),
@@ -216,9 +217,9 @@ impl InputDebounce {
     fn should_fire(&mut self, key: PhysicalKey) -> bool {
         let now = Instant::now();
         let min_gap = if is_knob(key) {
-            Duration::from_millis(35)
+            Duration::from_millis(12)
         } else {
-            Duration::from_millis(180)
+            Duration::from_millis(140)
         };
 
         if let Some(last) = self.last.get(&key) {
@@ -227,11 +228,12 @@ impl InputDebounce {
             }
         }
 
+        // Anti-bruit léger gauche/droite — court pour garder la molette réactive.
         if is_knob(key) {
             if let Some((_other, last)) =
                 opposite_knob(key).and_then(|o| self.last.get(&o).map(|t| (o, *t)))
             {
-                if now.duration_since(last) < Duration::from_millis(80) {
+                if now.duration_since(last) < Duration::from_millis(25) {
                     return false;
                 }
             }
@@ -259,6 +261,7 @@ fn handle_key(
     scenes: &SharedScenes,
     proxy: &EventLoopProxy<crate::UserEvent>,
 ) {
+    super::raw_filter::note_mini_keyboard_media();
     let action = {
         let guard = scenes.read().expect("scenes lock");
         guard
@@ -274,9 +277,12 @@ fn handle_key(
 
     eprintln!("mini-clavier: {key:?} → {}", action.label());
 
-    // SendInput depuis le thread UI : fiable avec la pompe de messages winit.
     if action.is_injectable() {
-        let _ = proxy.send_event(crate::UserEvent::MiniKeyboardInject(action));
+        if let Err(e) = super::inject::execute(&action) {
+            let _ = proxy.send_event(crate::UserEvent::MiniKeyboard(
+                MiniKeyboardEvent::ActionError(format!("Injection: {e}")),
+            ));
+        }
         return;
     }
 

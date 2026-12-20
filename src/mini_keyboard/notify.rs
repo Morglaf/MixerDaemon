@@ -1,13 +1,16 @@
 pub fn show_scene_toast(scene_name: &str) {
-    show_toast("Voicemeeter Controller", &format!("Scène : {scene_name}"));
+    show_toast(
+        &crate::i18n::t("app.name"),
+        &crate::i18n::tf("toast.scene", &[("name", scene_name)]),
+    );
 }
 
 pub fn show_info_toast(message: &str) {
-    show_toast("Voicemeeter Controller", message);
+    show_toast(&crate::i18n::t("app.name"), message);
 }
 
 pub fn show_error_toast(message: &str) {
-    show_toast("Voicemeeter Controller", message);
+    show_toast(&crate::i18n::t("app.name"), message);
 }
 
 fn show_toast(title: &str, body: &str) {
@@ -32,7 +35,7 @@ fn try_winrt_toast(title: String, body: String) -> Result<(), ()> {
 
     let toast = ToastNotification::CreateToastNotification(&xml).map_err(|_| ())?;
     let notifier = ToastNotificationManager::CreateToastNotifierWithId(
-        &windows::core::HSTRING::from("VoicemeeterController"),
+        &windows::core::HSTRING::from("MixerDaemon"),
     )
     .map_err(|_| ())?;
 

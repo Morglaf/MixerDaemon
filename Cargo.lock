@@ -1819,6 +1819,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "libusb1-sys"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da050ade7ac4ff1ba5379af847a10a10a8e284181e060105bf8d86960ce9ce0f"
+dependencies = [
+ "cc",
+ "libc",
+ "pkg-config",
+ "vcpkg",
+]
+
+[[package]]
 name = "libxdo"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1932,6 +1944,33 @@ checksum = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316"
 dependencies = [
  "adler2",
  "simd-adler32",
+]
+
+[[package]]
+name = "mixerdaemon"
+version = "0.1.0"
+dependencies = [
+ "directories",
+ "egui",
+ "egui-wgpu",
+ "egui-winit",
+ "global-hotkey",
+ "hidapi",
+ "ico",
+ "pollster",
+ "regex",
+ "rfd",
+ "rusb",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tray-icon",
+ "uuid",
+ "voicemeeter",
+ "wgpu",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+ "winit",
 ]
 
 [[package]]
@@ -2799,6 +2838,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rusb"
+version = "0.9.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab9f9ff05b63a786553a4c02943b74b34a988448671001e9a27e2f0565cc05a4"
+dependencies = [
+ "libc",
+ "libusb1-sys",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3170,7 +3219,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.4",
  "windows-sys 0.61.2",
@@ -3476,6 +3525,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "vcpkg"
+version = "0.2.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
+
+[[package]]
 name = "version-compare"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3498,31 +3553,6 @@ dependencies = [
  "thiserror 2.0.18",
  "tracing",
  "winreg",
-]
-
-[[package]]
-name = "voicemeeter-controller"
-version = "0.1.0"
-dependencies = [
- "directories",
- "egui",
- "egui-wgpu",
- "egui-winit",
- "global-hotkey",
- "hidapi",
- "ico",
- "pollster",
- "regex",
- "rfd",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "tray-icon",
- "uuid",
- "voicemeeter",
- "wgpu",
- "windows 0.62.2",
- "winit",
 ]
 
 [[package]]

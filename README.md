@@ -1,138 +1,114 @@
-# Voicemeeter Controller
+# MixerDaemon
 
-Daemon Windows léger qui contrôle Voicemeeter (Banana / Potato) via les touches multimédia du clavier.
+**English** | [Français](README.fr.md) | [Español](README.es.md) | [Deutsch](README.de.md)
 
-## Prérequis
+Lightweight Windows daemon that drives **Voicemeeter** or **MixerCraft** from media keys, the Windows volume slider, and an optional HID mini keyboard. Repository: [github.com/Morglaf/MixerDaemon](https://github.com/Morglaf/MixerDaemon).
+
+## Requirements
 
 - Windows 10/11 (x64)
-- [Voicemeeter Banana ou Potato](https://vb-audio.com/Voicemeeter/banana.htm) installé et lancé
-- Rust (pour compiler localement) : [rustup.rs](https://rustup.rs)
+- [Voicemeeter](https://vb-audio.com/Voicemeeter/) and/or MixerCraft running
+- For source builds: [Rust](https://rustup.rs)
+- For releases: [Inno Setup 6](https://jrsoftware.org/isinfo.php), Git, and [GitHub CLI](https://cli.github.com/)
 
-## Compilation
+## Install
+
+Download from [Releases](https://github.com/Morglaf/MixerDaemon/releases):
+
+- `MixerDaemon-<version>-setup.exe` — installer (Start menu + optional startup)
+- `MixerDaemon-<version>-portable.zip` — portable `mixerdaemon.exe`
+
+Local install from a clone:
 
 ```powershell
-cargo build --release
+.\deploy.ps1
 ```
 
-Le binaire se trouve dans `target\release\voicemeeter-controller.exe`.
+This builds a release binary, copies it to `%LOCALAPPDATA%\Programs\MixerDaemon`, adds Start menu and Startup shortcuts, and launches the daemon.
 
-Compilez sur votre machine pour limiter les faux positifs de Windows Defender (le binaire intercepte des entrées clavier globales).
+## Build from source
 
-## Lancement au démarrage
+```powershell
+.\build.ps1
+```
 
-1. Compiler en release (voir ci-dessus)
-2. Copier `voicemeeter-controller.exe` où vous voulez (ex. `C:\Tools\voicemeeter-controller\`)
-3. Ouvrir le dossier de démarrage : `Win+R` → `shell:startup` → Entrée
-4. Créer un raccourci vers l'exécutable dans ce dossier
+The binary is `target\release\mixerdaemon.exe`. Build locally to reduce Windows Defender false positives (the daemon hooks global input).
 
-## Raccourcis par défaut
+## Release
 
-| Touche | Action |
-|--------|--------|
-| **Volume +** | Augmente le gain du bus actif (+2 dB par défaut) |
-| **Volume −** | Diminue le gain du bus actif |
-| **Mute** | Passe au bus suivant dans la liste switchable |
+With a clean git tree:
 
-## Comportement du switch
+```powershell
+.\release.ps1
+```
 
-- Le **volume** s'applique uniquement au bus actif
-- Tous les **autres canaux switchables sont mutés** automatiquement (ex. volume sur A3 → A1 est muté)
-- La touche **Mute** fait défiler le bus actif parmi les canaux configurés (A1 → A3 → A1…)
+The script builds the installer and the portable zip, tags `vX.Y.Z`, and publishes a GitHub Release. Use `-BumpKind Minor` or `-BumpKind Major` when needed. `-DryRun` only prints the next version.
 
-Par défaut les canaux switchables sont **A1** et **A3**.
+## Usage
+
+Right-click the tray icon for quick actions: scenes, active bus, switchable buses, backend, reconnect, **Configure…**, quit.
+
+**Configure…** opens the full panel:
+
+- **Mixer** — Auto / Voicemeeter / MixerCraft, connection, buses
+- **Volume** — Windows 0–100 % mapping
+- **Hotkeys** — bus switch, volume up/down
+- **Scenes** — mini-keyboard mappings and automatic scene switching
+- **Mini keyboard** — enable, device, knob fix
+- **Settings** — language (Auto, French, English, Spanish, German)
+
+Default hotkeys:
+
+| Key | Action |
+|-----|--------|
+| **Volume +** | Windows / mixer volume up |
+| **Volume −** | Windows / mixer volume down |
+| **Mute** | Switch to the next switchable bus |
+
+Windows media volume keys stay handled by Windows. Custom volume hotkeys use the increment from the Volume page (0.5 / 1 / 2 / 5 dB).
+
+## Volume mapping
+
+By default the Windows slider is **linear** from **−60 dB** (0 %) to **+12 dB** (100 %). Curve, min, and max are configurable. Amplitude mapping remains available.
+
+Only the active switchable bus is audible; the others are muted. Default switchable buses: **A1** and **A3**.
 
 ## Configuration
 
-Fichier : `%APPDATA%\voicemeeter-controller\config.json`
+File: `%APPDATA%\mixerdaemon\config.json`
 
-```json
-{
-  "switch_buses": [0, 2],
-  "active_bus": 0,
-  "volume_increment": 2.0,
-  "hotkeys": {
-    "switch": "AudioVolumeMute",
-    "volume_up": "AudioVolumeUp",
-    "volume_down": "AudioVolumeDown"
-  }
-}
-```
+Existing settings from `%APPDATA%\voicemeeter-controller\` are copied on first launch.
 
-- `switch_buses` : liste des bus participant au switch (0 = A1, 1 = A2, 2 = A3…)
-- `active_bus` : bus qui reçoit les changements de volume (les autres sont mutés)
-- `volume_increment` : pas en dB (0.5, 1.0, 2.0 ou 5.0 via le menu tray)
-- `hotkeys` : noms des touches (`AudioVolumeUp`, `AudioVolumeDown`, `AudioVolumeMute`) ou combos (`Ctrl+Alt+KeyS`)
+Useful fields include `backend`, `language`, `volume_min_db`, `volume_max_db`, `volume_curve`, `switch_buses`, `active_bus`, `hotkeys`, `scenes`, and `mini_keyboard`.
 
-### Migration legacy
+## Mini keyboard
 
-Si un fichier `vm_target.txt` (contenant l'index du bus) est placé à côté de l'exécutable au premier lancement, sa valeur initialise `active_bus` puis est migrée vers `config.json`.
+Enable it in the tray or the Mini keyboard page. Default HID id: `1189:8890`. Exclusive capture keeps this pad from changing the Windows master volume. **Fix knob** remaps the encoder to a mouse wheel.
 
-## Mini-clavier HID (Zoom / Video)
+Scene mappings use virtual-key codes (VK), not the AZERTY layout.
 
-Sous-menu **Mini-clavier** dans le tray :
+## Custom icon
 
-1. **Activer** — capture exclusive du périphérique HID (bloque Vol/Mute système sur ce clavier)
-2. **Périphérique** — choisir le device dans la liste (défaut `1189:8890`)
-3. **Mappings** — pour chaque bouton, configurer l'action en mode Zoom et Video
-4. **Réinitialiser mappings** — restaurer la matrice par défaut
+Place `icon.ico` or `app.ico` next to the executable to replace the default tray icon.
 
-### Modes
+## Troubleshooting
 
-- **Zoom** (défaut) : navigation / design (Photoshop, etc.)
-- **Video** : contrôle pas-à-pas
+| Problem | What to try |
+|---------|-------------|
+| Daemon does not connect | Start Voicemeeter or MixerCraft, then **Reconnect** |
+| Media keys do nothing | Another app may own them; change hotkeys in the panel |
+| Mute also mutes Windows on the main keyboard | Expected for the main keyboard; the HID pad is isolated when enabled |
+| Exclusive HID open fails | Unplug/replug the pad; close software that locks the device |
+| No toast | Windows notifications may be off; the tray tooltip still updates |
+| Defender blocks the exe | Build locally with `--release` and add an exclusion if needed |
 
-Le **knob clic (Mute)** bascule entre Zoom et Video (toast + tooltip). Les événements volume du mini-clavier **ne passent pas** à Windows.
-
-### Matrice par défaut
-
-| Entrée | Mode Zoom | Mode Video |
-|--------|-----------|------------|
-| Bouton 1 (Prev) | Ctrl+Alt+* | Ctrl+Alt+* |
-| Bouton 2 (Next) | Ctrl+Alt+" | Ctrl+Alt+" |
-| Bouton 3 (Play) | Ctrl+Alt+) | Ctrl+Alt+) |
-| Knob clic | Bascule → Video | Bascule → Zoom |
-| Knob gauche | Ctrl+Molette bas | Flèche gauche |
-| Knob droite | Ctrl+Molette haut | Flèche droite |
-
-Les combos utilisent le layout clavier US (SendInput). Sur AZERTY, le caractère produit peut différer visuellement.
-
-La config est sauvegardée automatiquement dans `config.json` (section `mini_keyboard`).
-
-## Icône personnalisée
-
-Placez un fichier `icon.ico` (ou `app.ico`) dans le **même dossier** que l'exécutable pour remplacer l'icône bleue par défaut. La plus grande résolution du fichier `.ico` est utilisée.
-
-## Icône system tray
-
-Clic droit sur l'icône dans la barre des tâches :
-
-- Cocher/décocher les **canaux switchables** (A1 à A5, minimum 2)
-- Choisir le **bus actif** (volume)
-- Régler l'incrément de volume
-- Reconnecter Voicemeeter (si redémarré)
-- Quitter
-
-## Dépannage
-
-| Problème | Solution |
-|----------|----------|
-| L'app ne démarre pas | Vérifier que Voicemeeter est ouvert |
-| Les touches multimédia ne réagissent pas | Une autre app peut les capturer ; modifier les hotkeys dans `config.json` |
-| La touche Mute mute aussi Windows | Comportement Windows sur le **clavier principal** ; le mini-clavier HID est isolé si activé |
-| Mini-clavier : open exclusif échoue | Débrancher/rebrancher ; fermer toute app qui monopolise le HID |
-| Pas de toast au changement de mode | Normal si notifications Windows désactivées ; le tooltip tray affiche le mode |
-| Defender bloque l'exécutable | Compiler localement en `--release` et ajouter une exclusion si nécessaire |
-
-## Structure du projet
+## Project layout
 
 ```
-src/
-  main.rs      — boucle d'événements winit
-  config.rs    — persistance JSON
-  vm.rs        — API Voicemeeter
-  actions.rs   — swap mute et volume
-  hotkeys.rs   — raccourcis globaux
-  tray.rs      — icône et menu system tray
-  tray_mini_keyboard.rs — config mini-clavier via tray
-  mini_keyboard/ — capture HID, mapping, injection SendInput
+src/                 daemon, mixer backends, tray, config panel
+locales/             UI strings (fr, en, es, de)
+installer/           Inno Setup script
+build.ps1            local release build
+deploy.ps1           build + install on this PC
+release.ps1          GitHub Release (setup + portable zip)
 ```

@@ -29,23 +29,36 @@ impl HotkeyRegistry {
         let manager = GlobalHotKeyManager::new()?;
         let mut action_by_id = HashMap::new();
 
-        let switch = register_hotkey(&manager, &config.hotkeys.switch, HotkeyAction::Switch)?;
-        let volume_up =
-            register_hotkey(&manager, &config.hotkeys.volume_up, HotkeyAction::VolumeUp)?;
-        let volume_down = register_hotkey(
-            &manager,
-            &config.hotkeys.volume_down,
-            HotkeyAction::VolumeDown,
-        )?;
+        // Mute média : avalé par le hook LL (sinon Windows mute le périphérique).
+        if !is_media_mute(&config.hotkeys.switch) {
+            let switch = register_hotkey(&manager, &config.hotkeys.switch, HotkeyAction::Switch)?;
+            action_by_id.insert(switch.0, switch.1);
+        }
 
-        action_by_id.insert(switch.0, switch.1);
-        action_by_id.insert(volume_up.0, volume_up.1);
-        action_by_id.insert(volume_down.0, volume_down.1);
+        // Vol+/Vol- média : laissés à Windows (OSD + barre des tâches).
+        if !is_media_volume(&config.hotkeys.volume_up) {
+            let volume_up =
+                register_hotkey(&manager, &config.hotkeys.volume_up, HotkeyAction::VolumeUp)?;
+            action_by_id.insert(volume_up.0, volume_up.1);
+        }
+        if !is_media_volume(&config.hotkeys.volume_down) {
+            let volume_down = register_hotkey(
+                &manager,
+                &config.hotkeys.volume_down,
+                HotkeyAction::VolumeDown,
+            )?;
+            action_by_id.insert(volume_down.0, volume_down.1);
+        }
 
         Ok(Self {
             _manager: manager,
             action_by_id,
         })
+    }
+
+    pub fn reregister(&mut self, config: &Config) -> Result<(), HotkeyError> {
+        *self = Self::register(config)?;
+        Ok(())
     }
 
     pub fn action_for_event(&self, event: &GlobalHotKeyEvent) -> Option<HotkeyAction> {
@@ -55,6 +68,14 @@ impl HotkeyRegistry {
         }
         self.action_by_id.get(&event.id).copied()
     }
+}
+
+pub fn is_media_mute(value: &str) -> bool {
+    value.trim() == "AudioVolumeMute"
+}
+
+pub fn is_media_volume(value: &str) -> bool {
+    matches!(value.trim(), "AudioVolumeUp" | "AudioVolumeDown")
 }
 
 fn register_hotkey(

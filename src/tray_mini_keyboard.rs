@@ -58,6 +58,9 @@ pub mod ids {
     pub fn refresh_devices() -> MenuId {
         MenuId::new("mk_dev:refresh")
     }
+    pub fn fix_knob() -> MenuId {
+        MenuId::new("mk_fix_knob")
+    }
 
     pub fn parse_device_selection(id: &str, vid: u16, pid: u16) -> Option<MiniKeyboardTrayCommand> {
         let rest = id.strip_prefix("mk_dev:")?;
@@ -85,6 +88,7 @@ pub mod ids {
 pub enum MiniKeyboardTrayCommand {
     ToggleEnabled,
     RefreshDevices,
+    FixKnob,
     SelectDevice {
         path: Option<String>,
         vid: u16,
@@ -97,6 +101,9 @@ pub fn parse_command(id: &MenuId, vid: u16, pid: u16) -> Option<MiniKeyboardTray
     if ids::enable() == id {
         return Some(MiniKeyboardTrayCommand::ToggleEnabled);
     }
+    if ids::fix_knob() == id {
+        return Some(MiniKeyboardTrayCommand::FixKnob);
+    }
     if id_str.starts_with("mk_dev:") {
         return ids::parse_device_selection(id_str, vid, pid);
     }
@@ -105,34 +112,67 @@ pub fn parse_command(id: &MenuId, vid: u16, pid: u16) -> Option<MiniKeyboardTray
 
 pub fn append_mini_keyboard_menu(menu: &Menu, config: &Config) {
     let mk = &config.mini_keyboard;
-    let submenu = Submenu::with_id(MenuId::new("mk_root"), "Mini-clavier", true);
+    let submenu = Submenu::with_id(
+        MenuId::new("mk_root"),
+        crate::i18n::t("tray.minikeyboard"),
+        true,
+    );
 
-    let enable = CheckMenuItem::with_id(ids::enable(), "Activer", true, mk.enabled, None);
+    let enable = CheckMenuItem::with_id(
+        ids::enable(),
+        crate::i18n::t("tray.mk_enable"),
+        true,
+        mk.enabled,
+        None,
+    );
     let _ = submenu.append(&enable);
+
+    let fix_knob = MenuItem::with_id(
+        ids::fix_knob(),
+        crate::i18n::t("tray.mk_fix_knob"),
+        true,
+        None,
+    );
+    let _ = submenu.append(&fix_knob);
 
     let scene_item = MenuItem::with_id(
         MenuId::new("mk_scene_display"),
-        format!("Scène active : {}", config.scenes.active_scene_name()),
+        crate::i18n::tf(
+            "tray.mk_scene",
+            &[("name", config.scenes.active_scene_name())],
+        ),
         false,
         None,
     );
     let _ = submenu.append(&scene_item);
 
-    let device_sub = Submenu::with_id(MenuId::new("mk_devices"), "Périphérique", true);
+    let device_sub = Submenu::with_id(
+        MenuId::new("mk_devices"),
+        crate::i18n::t("tray.mk_device"),
+        true,
+    );
     let devices = cached_devices(mk.device.vid, mk.device.pid);
 
-    let refresh = MenuItem::with_id(ids::refresh_devices(), "Actualiser la liste…", true, None);
+    let refresh = MenuItem::with_id(
+        ids::refresh_devices(),
+        crate::i18n::t("tray.mk_refresh"),
+        true,
+        None,
+    );
     let _ = device_sub.append(&refresh);
 
     if devices.is_empty() {
         let none = MenuItem::with_id(
             MenuId::new("mk_no_dev"),
             if mk.device.path.is_some() {
-                "Liste non chargée (Actualiser)".into()
+                crate::i18n::t("tray.mk_no_cache")
             } else {
-                format!(
-                    "Aucun périphérique en cache {:04X}:{:04X}",
-                    mk.device.vid, mk.device.pid
+                crate::i18n::tf(
+                    "tray.mk_none",
+                    &[(
+                        "id",
+                        &format!("{:04X}:{:04X}", mk.device.vid, mk.device.pid),
+                    )],
                 )
             },
             false,
@@ -142,7 +182,7 @@ pub fn append_mini_keyboard_menu(menu: &Menu, config: &Config) {
     } else {
         let all = CheckMenuItem::with_id(
             ids::device_all(),
-            "Toutes les interfaces (recommandé)",
+            crate::i18n::t("tray.mk_all"),
             true,
             mk.device.path.is_none(),
             None,

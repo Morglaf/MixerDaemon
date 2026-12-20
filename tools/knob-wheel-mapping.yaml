@@ -1,0 +1,29 @@
+# Config minimale : knob → molette (plus de volume Windows)
+# Pad typique 3 touches + 1 knob (1189:8890)
+model: ch57x-2
+orientation: normal
+rows: 1
+columns: 3
+knobs: 1
+
+layers:
+  - buttons:
+      - ["prev", "play", "next"]
+    knobs:
+      - ccw: "wheeldown"
+        press: "click(middle)"
+        cw: "wheelup"
+
+  - buttons:
+      - ["prev", "play", "next"]
+    knobs:
+      - ccw: "wheeldown"
+        press: "click(middle)"
+        cw: "wheelup"
+
+  - buttons:
+      - ["prev", "play", "next"]
+    knobs:
+      - ccw: "wheeldown"
+        press: "click(middle)"
+        cw: "wheelup"

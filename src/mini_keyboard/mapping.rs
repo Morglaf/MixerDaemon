@@ -49,14 +49,14 @@ impl PhysicalKey {
         PhysicalKey::KnobRight,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            PhysicalKey::Prev => "Bouton 1 (Prev)",
-            PhysicalKey::Next => "Bouton 2 (Next)",
-            PhysicalKey::Play => "Bouton 3 (Play)",
-            PhysicalKey::KnobClick => "Knob clic (Mute)",
-            PhysicalKey::KnobLeft => "Knob gauche (Vol-)",
-            PhysicalKey::KnobRight => "Knob droite (Vol+)",
+            PhysicalKey::Prev => crate::i18n::t("key.prev"),
+            PhysicalKey::Next => crate::i18n::t("key.next"),
+            PhysicalKey::Play => crate::i18n::t("key.play"),
+            PhysicalKey::KnobClick => crate::i18n::t("key.knob_click"),
+            PhysicalKey::KnobLeft => crate::i18n::t("key.knob_left"),
+            PhysicalKey::KnobRight => crate::i18n::t("key.knob_right"),
         }
     }
 }
@@ -281,8 +281,8 @@ pub type SceneMappings = HashMap<PhysicalKey, MappedAction>;
 impl MappedAction {
     pub fn label(&self) -> String {
         match self {
-            MappedAction::None => "Aucune".into(),
-            MappedAction::ToggleMode | MappedAction::CycleScene => "Scène suivante".into(),
+            MappedAction::None => crate::i18n::t("action.none"),
+            MappedAction::ToggleMode | MappedAction::CycleScene => crate::i18n::t("action.cycle_scene"),
             MappedAction::KeyCombo {
                 vk,
                 ctrl,
@@ -297,31 +297,41 @@ impl MappedAction {
             ),
             MappedAction::SimpleKey { vk } => vk_label(*vk),
             MappedAction::MouseWheel { delta, ctrl } => {
-                let dir = if *delta > 0 { "haut" } else { "bas" };
-                if *ctrl {
-                    format!("Ctrl + Molette {dir}")
+                let dir = if *delta > 0 {
+                    crate::i18n::t("action.dir_up")
                 } else {
-                    format!("Molette {dir}")
+                    crate::i18n::t("action.dir_down")
+                };
+                if *ctrl {
+                    crate::i18n::tf("action.wheel_ctrl", &[("dir", &dir)])
+                } else {
+                    crate::i18n::tf("action.wheel", &[("dir", &dir)])
                 }
             }
-            MappedAction::ArrowLeft => "Flèche gauche".into(),
-            MappedAction::ArrowRight => "Flèche droite".into(),
+            MappedAction::ArrowLeft => crate::i18n::t("action.arrow_left"),
+            MappedAction::ArrowRight => crate::i18n::t("action.arrow_right"),
             MappedAction::LaunchProgram { path, args } => {
                 if args.is_empty() {
-                    format!("Lancer {}", path)
+                    crate::i18n::tf("action.launch_path", &[("path", path)])
                 } else {
-                    format!("Lancer {} {:?}", path, args)
+                    crate::i18n::tf(
+                        "action.launch_path",
+                        &[("path", &format!("{path} {args:?}"))],
+                    )
                 }
             }
             MappedAction::RunCommand { line, .. } => {
                 let preview: String = line.chars().take(40).collect();
-                if line.len() > 40 {
-                    format!("Commande: {preview}…")
+                let shown = if line.len() > 40 {
+                    format!("{preview}…")
                 } else {
-                    format!("Commande: {preview}")
-                }
+                    preview
+                };
+                crate::i18n::tf("action.command_preview", &[("line", &shown)])
             }
-            MappedAction::SwitchScene { scene_id } => format!("Scène: {scene_id}"),
+            MappedAction::SwitchScene { scene_id } => {
+                crate::i18n::tf("action.scene", &[("id", scene_id)])
+            }
         }
     }
 
@@ -342,10 +352,10 @@ pub fn vk_label(vk: u16) -> String {
         0x70..=0x7B => format!("F{}", vk - 0x70 + 1),
         0x21 => "Page Up".into(),
         0x22 => "Page Down".into(),
-        0x25 => "Gauche".into(),
-        0x26 => "Haut".into(),
-        0x27 => "Droite".into(),
-        0x28 => "Bas".into(),
+        0x25 => crate::i18n::t("vk.left"),
+        0x26 => crate::i18n::t("vk.up"),
+        0x27 => crate::i18n::t("vk.right"),
+        0x28 => crate::i18n::t("vk.down"),
         0x6A => "*".into(),
         0xDE => "\"".into(),
         0x30..=0x39 => ((vk as u8) as char).to_string(),

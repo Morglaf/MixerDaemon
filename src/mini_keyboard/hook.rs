@@ -9,12 +9,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
 };
 
-const SUPPRESS_WINDOW_MS: u64 = 600;
+const SUPPRESS_WINDOW_MS: u64 = 400;
 
 static HOOK_ENABLED: AtomicBool = AtomicBool::new(false);
 static HOOK_HANDLE: AtomicIsize = AtomicIsize::new(0);
 static HOOK_REFCOUNT: AtomicU32 = AtomicU32::new(0);
-/// Deadline epoch-ms ; 0 = pas de suppression. Évite un Mutex dans le hot path.
 static SUPPRESS_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 static KEY_CAPTURE_ACTIVE: AtomicBool = AtomicBool::new(false);
 static CAPTURE_ACQUIRED: AtomicBool = AtomicBool::new(false);
@@ -29,12 +28,10 @@ pub struct CapturedKeys {
     pub shift: bool,
 }
 
-/// Garde un acquire du hook (capture GUI).
-#[allow(dead_code)]
+/// Hook LL uniquement pour la capture GUI (pas pour filtrer le mini-clavier).
 pub struct KeyboardHookGuard;
 
 impl KeyboardHookGuard {
-    #[allow(dead_code)]
     pub fn acquire() -> Option<Self> {
         retain()?;
         Some(Self)
@@ -47,7 +44,6 @@ impl Drop for KeyboardHookGuard {
     }
 }
 
-/// Installe le hook LL si besoin (refcount).
 pub fn retain() -> Option<()> {
     let prev = HOOK_REFCOUNT.fetch_add(1, Ordering::SeqCst);
     if prev == 0 {
@@ -130,9 +126,12 @@ pub fn poll_key_capture() -> Option<CapturedKeys> {
     })
 }
 
-/// Bloque brièvement les touches média OS après une activité du mini-clavier.
 pub fn suppress_os_media(briefly: bool) {
     if !briefly {
+        return;
+    }
+    // N'installe le hook que si déjà présent (capture GUI) — ne bloque plus tout le système.
+    if !HOOK_ENABLED.load(Ordering::Relaxed) {
         return;
     }
     SUPPRESS_UNTIL_MS.store(now_ms().saturating_add(SUPPRESS_WINDOW_MS), Ordering::Relaxed);
@@ -150,12 +149,10 @@ fn now_ms() -> u64 {
 }
 
 unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    // Chemin ultra-court : si inactif, passer tout de suite.
     if code == HC_ACTION as i32 && HOOK_ENABLED.load(Ordering::Relaxed) {
         let msg = wparam.0 as u32;
         if msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN {
             let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
-            // Ne jamais bloquer nos propres SendInput — sinon le mini-clavier "capture" mais n'injecte rien.
             const LLKHF_INJECTED: u32 = 0x0000_0010;
             if kb.flags.0 & LLKHF_INJECTED != 0 {
                 return CallNextHookEx(hook_handle(), code, wparam, lparam);

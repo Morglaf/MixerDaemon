@@ -1,8 +1,8 @@
 [package]
-name = "voicemeeter-controller"
+name = "mixerdaemon"
 version = "0.1.0"
 edition = "2021"
-description = "Daemon léger pour contrôler Voicemeeter via touches multimédia"
+description = "Daemon Windows pour piloter Voicemeeter ou MixerCraft"
 
 [dependencies]
 voicemeeter = "0.4"
@@ -19,12 +19,15 @@ directories = "5"
 thiserror = "2"
 ico = "0.5"
 hidapi = "2"
+rusb = "0.9"
 regex = "1"
 rfd = "0.15"
 uuid = { version = "1", features = ["v4", "serde"] }
 pollster = "0.4"
+windows-core = "0.62"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_UI_Input",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
@@ -34,6 +37,12 @@ windows = { version = "0.62", features = [
     "Win32_System_Threading",
     "Win32_Devices_HumanInterfaceDevice",
     "Win32_Security",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_Globalization",
     "Data_Xml_Dom",
     "UI_Notifications",
 ] }

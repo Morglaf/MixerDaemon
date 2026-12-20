@@ -6,7 +6,9 @@ use thiserror::Error;
 
 /// Consumer control usages (HID Usage Page 0x0C).
 const USAGE_PAGE_CONSUMER: u16 = 0x0C;
+const USAGE_PAGE_GENERIC: u16 = 0x01;
 const USAGE_PAGE_VENDOR: u16 = 0xFF00;
+const USAGE_MOUSE: u16 = 0x02;
 const USAGE_VOLUME_UP: u16 = 0xE9;
 const USAGE_VOLUME_DOWN: u16 = 0xEA;
 const USAGE_MUTE: u16 = 0xE2;
@@ -28,31 +30,65 @@ pub struct HidDeviceInfo {
 }
 
 impl HidDeviceInfo {
+    /// Libellé court pour le menu tray (évite "Périphériques système standard · 0001:0006…").
     pub fn label(&self) -> String {
-        let name = if !self.product.is_empty() {
-            self.product.as_str()
-        } else if !self.manufacturer.is_empty() {
-            self.manufacturer.as_str()
+        let role = self.interface_role();
+        let mi = self.interface_number.max(0) as u32;
+        let mi = mi.to_string();
+        match self.friendly_product() {
+            Some(product) => crate::i18n::tf(
+                "hid.named",
+                &[("product", product), ("role", &role), ("n", &mi)],
+            ),
+            None => crate::i18n::tf("hid.unnamed", &[("role", &role), ("n", &mi)]),
+        }
+    }
+
+    fn friendly_product(&self) -> Option<&str> {
+        let product = self.product.trim();
+        if product.is_empty() || is_generic_hid_product(product) {
+            None
         } else {
-            "HID"
-        };
-        format!(
-            "{name} · MI_{:02} · {:04X}:{:04X} ({:04X}:{:04X})",
-            self.interface_number.max(0) as u32,
-            self.usage_page,
-            self.usage,
-            self.vid,
-            self.pid
-        )
+            Some(product)
+        }
+    }
+
+    fn interface_role(&self) -> String {
+        if self.is_consumer_control() {
+            crate::i18n::t("hid.role.volume")
+        } else if self.is_mouse() {
+            crate::i18n::t("hid.role.mouse")
+        } else if self.is_vendor_interface() {
+            crate::i18n::t("hid.role.buttons")
+        } else if self.usage_page == USAGE_PAGE_GENERIC {
+            crate::i18n::t("hid.role.keyboard")
+        } else {
+            crate::i18n::t("hid.role.other")
+        }
     }
 
     pub fn is_consumer_control(&self) -> bool {
         self.usage_page == USAGE_PAGE_CONSUMER
     }
 
+    pub fn is_mouse(&self) -> bool {
+        self.usage_page == USAGE_PAGE_GENERIC && self.usage == USAGE_MOUSE
+    }
+
     pub fn is_vendor_interface(&self) -> bool {
         self.usage_page == USAGE_PAGE_VENDOR
     }
+}
+
+fn is_generic_hid_product(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.contains("périphériques système standard")
+        || lower.contains("peripheriques systeme standard")
+        || lower.contains("standard system")
+        || lower.contains("standard keyboard")
+        || lower.contains("hid-compliant")
+        || lower.contains("usb input device")
+        || lower == "hid"
 }
 
 #[derive(Error, Debug)]
@@ -167,12 +203,16 @@ fn open_reader(api: &hidapi::HidApi, info: &HidDeviceInfo) -> Result<DeviceReade
 pub fn parse_report(data: &[u8], device: &HidDeviceInfo) -> Option<PhysicalKey> {
     let payloads = report_payloads(data);
     for payload in payloads {
-        let key = if device.is_consumer_control() {
+        let key = if device.is_mouse() {
+            parse_mouse_report(payload)
+        } else if device.is_consumer_control() {
             parse_consumer_report(payload)
         } else if device.is_vendor_interface() {
             parse_vendor_report(payload)
         } else {
-            parse_generic_report(payload)
+            parse_mouse_report(payload)
+                .or_else(|| parse_consumer_report(payload))
+                .or_else(|| parse_vendor_report(payload))
         };
         if key.is_some() {
             return key;
@@ -207,6 +247,39 @@ fn parse_consumer_report(data: &[u8]) -> Option<PhysicalKey> {
     None
 }
 
+/// Molette / clic après reprogrammation CH57x (plus de Volume OS).
+fn parse_mouse_report(data: &[u8]) -> Option<PhysicalKey> {
+    if data.is_empty() {
+        return None;
+    }
+    // Rapport boot souris : [buttons, x, y, wheel] (± report id).
+    if data.len() >= 4 {
+        let wheel = data[3] as i8;
+        if wheel > 0 {
+            return Some(PhysicalKey::KnobRight);
+        }
+        if wheel < 0 {
+            return Some(PhysicalKey::KnobLeft);
+        }
+    }
+    // Variantes : wheel en dernier octet.
+    if data.len() >= 2 {
+        let wheel = *data.last().unwrap_or(&0) as i8;
+        if wheel > 0 {
+            return Some(PhysicalKey::KnobRight);
+        }
+        if wheel < 0 {
+            return Some(PhysicalKey::KnobLeft);
+        }
+    }
+    let buttons = data[0];
+    // Clic molette (middle) ou gauche — mappé sur KnobClick.
+    if buttons & 0x04 != 0 || buttons & 0x01 != 0 {
+        return Some(PhysicalKey::KnobClick);
+    }
+    None
+}
+
 /// Boutons physiques uniquement (interface FF00) — pas le knob.
 fn parse_vendor_report(data: &[u8]) -> Option<PhysicalKey> {
     for &byte in data {
@@ -218,10 +291,6 @@ fn parse_vendor_report(data: &[u8]) -> Option<PhysicalKey> {
         }
     }
     None
-}
-
-fn parse_generic_report(data: &[u8]) -> Option<PhysicalKey> {
-    parse_consumer_report(data).or_else(|| parse_vendor_report(data))
 }
 
 fn consumer_usage_to_key(usage: u16) -> Option<PhysicalKey> {
@@ -345,6 +414,32 @@ mod tests {
         assert_eq!(
             parse_report(&[0x01, 0xE9], &consumer),
             Some(PhysicalKey::KnobRight)
+        );
+    }
+
+    #[test]
+    fn parse_mouse_wheel_report() {
+        let mouse = HidDeviceInfo {
+            path: String::new(),
+            vid: 0,
+            pid: 0,
+            product: String::new(),
+            manufacturer: String::new(),
+            usage_page: 0x01,
+            usage: 0x02,
+            interface_number: 0,
+        };
+        assert_eq!(
+            parse_report(&[0x00, 0x00, 0x00, 0x01], &mouse),
+            Some(PhysicalKey::KnobRight)
+        );
+        assert_eq!(
+            parse_report(&[0x00, 0x00, 0x00, 0xFF], &mouse),
+            Some(PhysicalKey::KnobLeft)
+        );
+        assert_eq!(
+            parse_report(&[0x04, 0x00, 0x00, 0x00], &mouse),
+            Some(PhysicalKey::KnobClick)
         );
     }
 }
