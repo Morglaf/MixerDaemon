@@ -108,7 +108,11 @@ if ($new -ne $current) {
 
 $tag = "v$new"
 git tag $tag
+if ($LASTEXITCODE -ne 0) { throw "Tag git echoue (code $LASTEXITCODE)" }
 git push origin HEAD
+if ($LASTEXITCODE -ne 0) { throw "Push git echoue (code $LASTEXITCODE)" }
 git push origin $tag
-gh release create $tag --title $new --generate-notes $setup $zip
+if ($LASTEXITCODE -ne 0) { throw "Push du tag echoue (code $LASTEXITCODE)" }
+gh release create $tag --repo Morglaf/MixerDaemon --title $new --generate-notes $setup $zip
+if ($LASTEXITCODE -ne 0) { throw "GitHub Release echouee (code $LASTEXITCODE)" }
 Write-Host "==> Release $tag" -ForegroundColor Green

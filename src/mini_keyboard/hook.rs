@@ -1,5 +1,4 @@
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_CONTROL, VK_LMENU, VK_MENU, VK_SHIFT,
@@ -9,12 +8,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
 };
 
-const SUPPRESS_WINDOW_MS: u64 = 400;
-
 static HOOK_ENABLED: AtomicBool = AtomicBool::new(false);
 static HOOK_HANDLE: AtomicIsize = AtomicIsize::new(0);
 static HOOK_REFCOUNT: AtomicU32 = AtomicU32::new(0);
-static SUPPRESS_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 static KEY_CAPTURE_ACTIVE: AtomicBool = AtomicBool::new(false);
 static CAPTURE_ACQUIRED: AtomicBool = AtomicBool::new(false);
 static CAPTURE_RESULT_VK: AtomicU64 = AtomicU64::new(0);
@@ -26,22 +22,6 @@ pub struct CapturedKeys {
     pub ctrl: bool,
     pub alt: bool,
     pub shift: bool,
-}
-
-/// Hook LL uniquement pour la capture GUI (pas pour filtrer le mini-clavier).
-pub struct KeyboardHookGuard;
-
-impl KeyboardHookGuard {
-    pub fn acquire() -> Option<Self> {
-        retain()?;
-        Some(Self)
-    }
-}
-
-impl Drop for KeyboardHookGuard {
-    fn drop(&mut self) {
-        release();
-    }
 }
 
 pub fn retain() -> Option<()> {
@@ -79,7 +59,6 @@ fn uninstall_hook() {
     HOOK_ENABLED.store(false, Ordering::SeqCst);
     KEY_CAPTURE_ACTIVE.store(false, Ordering::SeqCst);
     let raw = HOOK_HANDLE.swap(0, Ordering::SeqCst);
-    SUPPRESS_UNTIL_MS.store(0, Ordering::SeqCst);
     if raw != 0 {
         unsafe {
             let _ = UnhookWindowsHookEx(HHOOK(raw as _));
@@ -126,26 +105,8 @@ pub fn poll_key_capture() -> Option<CapturedKeys> {
     })
 }
 
-pub fn suppress_os_media(briefly: bool) {
-    if !briefly {
-        return;
-    }
-    // N'installe le hook que si déjà présent (capture GUI) — ne bloque plus tout le système.
-    if !HOOK_ENABLED.load(Ordering::Relaxed) {
-        return;
-    }
-    SUPPRESS_UNTIL_MS.store(now_ms().saturating_add(SUPPRESS_WINDOW_MS), Ordering::Relaxed);
-}
-
 pub fn is_modifier_vk(vk: u16) -> bool {
     matches!(vk, 0x10 | 0x11 | 0x12 | 0xA0 | 0xA1 | 0xA2 | 0xA3 | 0xA4 | 0xA5)
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
 }
 
 unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -177,10 +138,6 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
                 }
                 return LRESULT(1);
             }
-
-            if is_blockable_media_vk(vk) && should_suppress_now() {
-                return LRESULT(1);
-            }
         }
     }
     CallNextHookEx(hook_handle(), code, wparam, lparam)
@@ -193,15 +150,6 @@ fn hook_handle() -> Option<HHOOK> {
     } else {
         Some(HHOOK(hook_raw as _))
     }
-}
-
-fn should_suppress_now() -> bool {
-    let until = SUPPRESS_UNTIL_MS.load(Ordering::Relaxed);
-    until != 0 && now_ms() < until
-}
-
-fn is_blockable_media_vk(vk: u16) -> bool {
-    matches!(vk, 0xAD | 0xAE | 0xAF | 0xB0 | 0xB1 | 0xB3)
 }
 
 fn modifier_down(vk: i32) -> bool {

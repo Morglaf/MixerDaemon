@@ -14,6 +14,7 @@ pub enum Lang {
 }
 
 impl Lang {
+    #[cfg(test)]
     pub fn code(self) -> &'static str {
         match self {
             Self::Fr => "fr",
@@ -50,14 +51,6 @@ pub fn set_language(preference: LanguagePreference) {
         guard.lang = lang;
         guard.strings = load_map(lang);
     }
-}
-
-pub fn current_lang() -> Lang {
-    catalog()
-        .read()
-        .ok()
-        .map(|g| g.lang)
-        .unwrap_or(Lang::En)
 }
 
 pub fn t(key: &str) -> String {

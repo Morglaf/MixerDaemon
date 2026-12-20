@@ -1,4 +1,4 @@
-use crate::mixer::{BusInfo, MixerBackend, MixerError, BackendKind, GAIN_MAX, GAIN_MIN};
+use crate::mixer::{BusInfo, MixerBackend, MixerError, GAIN_MAX, GAIN_MIN};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::fs::OpenOptions;
@@ -38,6 +38,7 @@ impl MixerCraftController {
         })
     }
 
+    #[cfg(test)]
     pub fn pipe_available() -> bool {
         OpenOptions::new()
             .read(true)
@@ -137,10 +138,6 @@ impl MixerCraftController {
 }
 
 impl MixerBackend for MixerCraftController {
-    fn kind(&self) -> BackendKind {
-        BackendKind::MixerCraft
-    }
-
     fn try_connect(&self) -> Result<(), MixerError> {
         self.ensure_connected()?;
         let buses = self.status_buses()?;
@@ -163,11 +160,6 @@ impl MixerBackend for MixerCraftController {
                 .collect();
         }
         Ok(())
-    }
-
-    fn reconnect(&self) -> Result<(), MixerError> {
-        self.shutdown();
-        self.try_connect()
     }
 
     fn shutdown(&self) {

@@ -59,9 +59,7 @@ impl MixerError {
 }
 
 pub trait MixerBackend: Send + Sync {
-    fn kind(&self) -> BackendKind;
     fn try_connect(&self) -> Result<(), MixerError>;
-    fn reconnect(&self) -> Result<(), MixerError>;
     fn shutdown(&self);
     fn buses(&self) -> Result<Vec<BusInfo>, MixerError>;
     fn get_gain(&self, bus: usize) -> Result<f32, MixerError>;
