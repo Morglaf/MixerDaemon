@@ -4,6 +4,9 @@ version = "0.1.2"
 edition = "2021"
 description = "Daemon Windows pour piloter Voicemeeter ou MixerCraft"
 
+[build-dependencies]
+winresource = "0.1"
+
 [dependencies]
 voicemeeter = "0.4"
 global-hotkey = "0.8"

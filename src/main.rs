@@ -2,6 +2,7 @@
 
 mod actions;
 mod actions_exec;
+mod app_icon;
 mod app_watcher;
 mod config;
 mod gui;
@@ -212,6 +213,10 @@ impl App {
         i18n::set_language(self.config.language);
         if let Some(window) = &self.window {
             window.set_title(&i18n::t("app.window_title"));
+            app_icon::apply_window_icon(window, self.config.icon);
+        }
+        if let Some(tray) = &self.tray {
+            app_icon::apply_tray_icon(&tray.tray, self.config.icon);
         }
         if let Err(e) = self.hotkeys.reregister(&self.config) {
             show_error_toast(&e.to_string());
@@ -515,6 +520,7 @@ impl ApplicationHandler<UserEvent> for App {
         }
 
         let window = create_config_window(event_loop);
+        app_icon::apply_window_icon(&window, self.config.icon);
 
         let proxy = self.event_proxy.clone();
         GlobalHotKeyEvent::set_event_handler(Some(move |event| {

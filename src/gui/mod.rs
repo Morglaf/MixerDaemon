@@ -1,5 +1,5 @@
 use crate::config::{
-    BackendPreference, Config, LanguagePreference, VolumeCurve, INCREMENT_OPTIONS,
+    BackendPreference, Config, IconPreference, LanguagePreference, VolumeCurve, INCREMENT_OPTIONS,
 };
 use crate::i18n::{self, t, tf};
 use crate::mini_keyboard::hid::HidDeviceInfo;
@@ -947,6 +947,23 @@ impl GuiEditor {
                 {
                     config.language = pref;
                     i18n::set_language(pref);
+                    *pending_save = true;
+                }
+            }
+        });
+        ui.add_space(12.0);
+        card(ui, |ui| {
+            ui.label(t("settings.icon"));
+            for (pref, key) in [
+                (IconPreference::Black, "settings.icon.black"),
+                (IconPreference::White, "settings.icon.white"),
+            ] {
+                if ui
+                    .selectable_label(config.icon == pref, t(key))
+                    .clicked()
+                    && config.icon != pref
+                {
+                    config.icon = pref;
                     *pending_save = true;
                 }
             }

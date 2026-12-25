@@ -1,12 +1,11 @@
+use crate::app_icon;
 use crate::config::{BackendPreference, Config, INCREMENT_OPTIONS};
 use crate::mixer::MixerHub;
 use crate::tray_mini_keyboard::{self, MiniKeyboardTrayCommand};
 use crate::tray_scenes::{self, SceneTrayCommand};
-use std::io::BufReader;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuId, MenuItem, PredefinedMenuItem};
-use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+use tray_icon::{TrayIcon, TrayIconBuilder};
 use winit::event_loop::EventLoopProxy;
 
 pub mod ids {
@@ -53,7 +52,7 @@ pub fn build_tray(
     proxy: EventLoopProxy<crate::UserEvent>,
 ) -> Result<TrayHandle, Box<dyn std::error::Error>> {
     let menu = build_menu(config, mixer);
-    let icon = create_icon()?;
+    let icon = app_icon::tray_icon(config.icon)?;
     let tooltip = mixer.tooltip(config);
 
     let tray = TrayIconBuilder::new()
@@ -239,75 +238,4 @@ fn build_menu(config: &Config, mixer: &Arc<MixerHub>) -> Menu {
     let _ = menu.append(&quit);
 
     menu
-}
-
-/// Noms cherchés dans le dossier de l'exe (dans cet ordre).
-const ICON_FILENAMES: &[&str] = &["icon.ico", "app.ico"];
-
-fn exe_dir() -> Option<PathBuf> {
-    std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-}
-
-fn find_custom_icon_path() -> Option<PathBuf> {
-    let dir = exe_dir()?;
-    ICON_FILENAMES
-        .iter()
-        .map(|name| dir.join(name))
-        .find(|path| path.is_file())
-}
-
-fn load_ico(path: &Path) -> Result<Icon, Box<dyn std::error::Error>> {
-    let file = std::fs::File::open(path)?;
-    let dir = ico::IconDir::read(BufReader::new(file))?;
-    let entry = dir
-        .entries()
-        .iter()
-        .max_by_key(|e| e.width())
-        .ok_or("fichier .ico vide")?;
-    let image = entry.decode()?;
-    Ok(Icon::from_rgba(
-        image.rgba_data().to_vec(),
-        image.width(),
-        image.height(),
-    )?)
-}
-
-fn create_default_icon() -> Result<Icon, Box<dyn std::error::Error>> {
-    let size = 32u32;
-    let mut rgba = vec![0u8; (size * size * 4) as usize];
-    let cx = 16.0f32;
-    let cy = 16.0f32;
-    let radius = 12.0f32;
-
-    for y in 0..size {
-        for x in 0..size {
-            let dx = x as f32 - cx;
-            let dy = y as f32 - cy;
-            let inside = (dx * dx + dy * dy) <= radius * radius;
-            let i = ((y * size + x) * 4) as usize;
-            if inside {
-                rgba[i] = 70;
-                rgba[i + 1] = 130;
-                rgba[i + 2] = 220;
-                rgba[i + 3] = 255;
-            }
-        }
-    }
-
-    Ok(Icon::from_rgba(rgba, size, size)?)
-}
-
-fn create_icon() -> Result<Icon, Box<dyn std::error::Error>> {
-    if let Some(path) = find_custom_icon_path() {
-        match load_ico(&path) {
-            Ok(icon) => return Ok(icon),
-            Err(e) => eprintln!(
-                "icône personnalisée ignorée ({}): {e}",
-                path.display()
-            ),
-        }
-    }
-    create_default_icon()
 }

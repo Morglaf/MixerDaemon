@@ -70,6 +70,14 @@ pub enum VolumeCurve {
     Amplitude,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum IconPreference {
+    #[default]
+    Black,
+    White,
+}
+
 pub const DEFAULT_VOLUME_MIN_DB: f32 = -60.0;
 pub const DEFAULT_VOLUME_MAX_DB: f32 = 12.0;
 
@@ -102,6 +110,8 @@ pub struct Config {
     pub backend: BackendPreference,
     #[serde(default)]
     pub language: LanguagePreference,
+    #[serde(default)]
+    pub icon: IconPreference,
     #[serde(default = "default_volume_min_db")]
     pub volume_min_db: f32,
     #[serde(default = "default_volume_max_db")]
@@ -196,6 +206,7 @@ impl Default for Config {
             hotkeys: HotkeyConfig::default(),
             backend: BackendPreference::Auto,
             language: LanguagePreference::Auto,
+            icon: IconPreference::Black,
             volume_min_db: DEFAULT_VOLUME_MIN_DB,
             volume_max_db: DEFAULT_VOLUME_MAX_DB,
             volume_curve: VolumeCurve::Linear,
